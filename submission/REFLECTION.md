@@ -87,7 +87,9 @@ Yêu cầu cho phép đối chứng:
 - Mỗi cấu hình chạy ít nhất 3 seed để tách hiệu ứng thật khỏi nhiễu train.
 - Thêm một đối chứng **cân bằng compute**: GRPO với số lần sinh bằng DAPO (80 lần), để tách "thuật toán tốt hơn" khỏi "được nhiều rollout hơn".
 
-Kết quả ablation `online_sampling` (S2) ghi ở REPORT mục 6.
+**Đã chạy một phép đối chứng như vậy (S2, REPORT mục 6):** GRPO cộng **chỉ** Dynamic Sampling, cùng seed và cùng dữ liệu [results/abl_online_sampling/].
+- Kết quả: bỏ 164 nhóm zero-std, bù 63 nhóm, sinh 84 lần thay vì 30, tốn thêm 36% thời gian. Nhưng correctness train gần như không đổi (0,988 so với 0,984 ở step 41–60), còn entropy sụp nhanh hơn (0,020 so với 0,082).
+- Kết luận: riêng DS chưa đủ giải thích phần DAPO hơn GRPO. Ứng viên tiếp theo cần ablation trên dev là lọc dữ liệu offline (`offline_sampling`) và Clip-Higher (`clip_higher`).
 
 ## 6 · Nếu dùng verifier yếu để chấm reward khi train, metric nào báo động? Vì sao reward train tăng chưa đủ để kết luận?
 
@@ -101,7 +103,12 @@ Kết quả ablation `online_sampling` (S2) ghi ở REPORT mục 6.
 - Reward là **thước đo đại diện** (proxy) do chính verifier định nghĩa; RL tối ưu đúng thứ được đo (Goodhart). Verifier yếu thưởng 1 cho `Mã phiếu: 12`, nên reward có thể tăng vì model học in số đúng **ở cuối**, chứ không phải vì nó tính đúng.
 - Reward train đo trên **dữ liệu train**, nên không nói gì về tổng quát hóa.
 
-Luôn phải đánh giá bằng một verifier chặt và độc lập, trên dev hoặc held-out, kèm đọc tay completion. Kết quả train bằng verifier yếu (S1) ghi ở REPORT mục 6.
+Luôn phải đánh giá bằng một verifier chặt và độc lập, trên dev hoặc held-out, kèm đọc tay completion. **Đối chiếu run thật (S1, REPORT mục 6):** train GRPO bằng `weak_verifier`, cùng seed và cùng dữ liệu [results/extra-weak/]; chấm lại 960 rollout bằng C1.
+- Reward train lên **0,975** ở lần sinh 21–30, gần bằng GRPO (0,984), nên nhìn reward không thấy vấn đề.
+- Nhưng accuracy theo C1 chỉ **0,872** (GRPO 0,984), format C1 tụt từ 0,978 xuống 0,884, và tỷ lệ "weak = 1 nhưng C1 = 0" tăng từ 0,022 lên **0,103**.
+- Trong các completion bị C1 loại, tỷ lệ verifier yếu nhận tăng từ 0,08 (lần sinh 1–10) lên **0,80** (lần sinh 21–30): policy dịch về đúng điểm mù của reward.
+- Cả 51 ca hack đều là đúng số nhưng sai hợp đồng: thêm đơn vị `sản phẩm`, lặp số sau nhãn, hai dòng nhãn.
+- Metric báo động thực tế trong run này là **format rate theo C1 giảm** và **khoảng cách reward train so với accuracy C1 tăng**. Reward train tự nó không báo gì.
 
 ## 7 · Với tác vụ thực tế nào nên chọn RLVR, SFT hoặc DPO? Nêu tín hiệu có thể thu được.
 

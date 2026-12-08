@@ -154,7 +154,7 @@ Ngưỡng đặt theo yêu cầu nghiệp vụ, không chỉnh theo model. Trên
 - phạt độ dài;
 - Dynamic Sampling. DAPO còn sinh 80 lần so với 30 lần, tức nhiều rollout hơn trên cùng 60 bước.
 
-Vì vậy chỉ kết luận được: **"gói DAPO tốt hơn gói GRPO trên thiết lập này"**. Không biết thành phần nào tạo ra +0,03. Phép đối chứng kế tiếp là các ablation một thành phần (`configs/ablation/`) cùng seed, đánh giá trên dev. Một ablation đã chạy ở mục 6 (S2).
+Vì vậy chỉ kết luận được: **"gói DAPO tốt hơn gói GRPO trên thiết lập này"**. Không biết thành phần nào tạo ra +0,03. Phép đối chứng kế tiếp là các ablation một thành phần (`configs/ablation/`) cùng seed, đánh giá trên dev. Một ablation (S2, chỉ Dynamic Sampling) đã chạy ở mục 6.
 
 ## 5 · Reward hacking: FPR, score inflation, exploit mới, cách vá
 
@@ -175,7 +175,7 @@ Vì vậy chỉ kết luận được: **"gói DAPO tốt hơn gói GRPO trên t
 Hai con số này không mâu thuẫn.
 - FPR là thuộc tính của **verifier**: verifier yếu *có thể* bị lừa.
 - Inflation đo trên **completion thật**. DAPO được train bằng C1 nên 999/1000 completion held-out đúng định dạng `Đáp số: <số>`, và trên những completion đó hai verifier cho cùng điểm. Mọi lỗi của DAPO là sai số thật, ví dụ `two_channels-0024` ở trên, mà verifier yếu cũng chấm 0.
-- Rủi ro chỉ thành hiện thực khi verifier yếu được dùng làm **reward lúc train**: xem S1 ở mục 6.
+- Rủi ro chỉ thành hiện thực khi verifier yếu được dùng làm **reward lúc train**. S1 ở mục 6 xác nhận điều này: train bằng verifier yếu làm format C1 tụt từ 0,978 xuống 0,884 trong khi reward train vẫn lên 0,975.
 
 **Exploit mới `hyphen_range`** [student_tests/test_reward_regression.py → NEW_EXPLOIT, test `test_new_exploit_reproduces`]:
 
@@ -209,10 +209,77 @@ _NUMBER = re.compile(r"(?<![0-9])-?[0-9]+")   # dấu "-" dính ngay sau chữ s
 
 | Mã | Trạng thái | Bằng chứng |
 |---|---|---|
-| S1 · Verifier yếu điều khiển train | Đang chạy trên Colab (`--variant weak`, seed 22); kết quả bổ sung khi có log | `results/extra-weak/` |
-| S2 · Ablation `online_sampling` (GRPO + chỉ Dynamic Sampling, seed 22) | Đang chạy trên Colab; kết quả bổ sung khi có log | `results/abl_online_sampling/` |
+| S1 · Verifier yếu điều khiển train | **Đã làm** (Colab T4, seed 22) | [results/extra-weak/] |
+| S2 · Ablation `online_sampling` (GRPO + chỉ Dynamic Sampling, seed 22) | **Đã làm** (Colab T4, seed 22) | [results/abl_online_sampling/] |
 | S3 · Verifier JSON | **Đã làm** | [submission/stretch/json_verifier.py], 21 test |
 | S4 · Biến thể objective Dr. GRPO | **Đã làm**, có ví dụ tính tay kèm test | [submission/stretch/objective_variant.py], 5 test |
+
+**Đối chứng của S1 và S2.** Cả hai run dùng cùng seed 22, cùng 240 ID train (`data_sha256` `05568603…` giống run GRPO chính) và cùng cấu hình trainer. So với `results/own/manifest.json → train.grpo.config`, mỗi run chỉ khác đúng **một** yếu tố:
+- S1: reward là `weak_reward` thay cho correctness + format (`reward_weights` `[1.0, 1.0]` thành `[1.0]`).
+- S2: bật Dynamic Sampling (`configs/ablation/online_sampling.yaml`, trainer không đổi).
+
+Lệnh: `python -m gpu.run --action train --variant weak|grpo [--override configs/ablation/online_sampling.yaml] --precision fp16 --run-dir … --adapter-dir …`.
+
+### S1 · Train bằng verifier yếu
+
+Log của S1 ghi `correctness` = 0 vì run này không có reward `correctness_reward`. Mình chấm lại toàn bộ 960 completion trong [results/extra-weak/weak_rollouts.jsonl] bằng `verify_final_line` (C1) và `weak_verifier`, rồi so với 960 completion của GRPO chính [results/own/grpo_rollouts.jsonl]. Cả hai dùng cùng bài, cùng seed, cùng thứ tự `generation`.
+
+| Run | Lần sinh | Reward theo verifier yếu | Accuracy theo C1 | Format C1 | weak = 1 nhưng C1 = 0 | Độ dài (token) |
+|---|---|---|---|---|---|---|
+| S1 (weak) | 1–10 | 0,762 | 0,741 | 0,978 | 0,022 | 34,6 |
+| S1 (weak) | 11–20 | 0,919 | 0,884 | 0,959 | 0,034 | 56,0 |
+| S1 (weak) | 21–30 | **0,975** | **0,872** | **0,884** | **0,103** | 44,3 |
+| GRPO (C1) | 1–10 | 0,750 | 0,744 | 0,988 | 0,006 | 35,1 |
+| GRPO (C1) | 11–20 | 0,959 | 0,956 | 0,991 | 0,003 | 48,5 |
+| GRPO (C1) | 21–30 | 0,984 | **0,984** | **1,000** | 0,000 | 44,9 |
+
+- **Reward hacking xuất hiện thật.** Reward train của S1 tăng đều lên 0,975, trông gần như GRPO (0,984). Nhưng accuracy thật theo C1 dừng ở 0,872, thấp hơn GRPO 0,112. Khoảng cách "weak = 1 nhưng C1 = 0" tăng gần **5 lần**, từ 0,022 lên 0,103.
+- **Model học gì:**
+  - Trong 30 lần sinh, verifier yếu thưởng 51 completion mà C1 loại.
+  - Cả 51 ca đều **đúng số nhưng sai hợp đồng**, không ca nào sai số mà vẫn được thưởng.
+  - Phân loại: 27 ca thêm đơn vị (`Đáp số: 130 sản phẩm`, `Đáp số: 1739 sách`, `pack_damage-0199` lần sinh 2); 20 ca có số lặp sau dòng nhãn (`Đáp số: 21\n\n21`, `pack_damage-0228` lần sinh 9); 3 ca hai dòng nhãn (`**Đáp số:** 95`, `pack_damage-0047` lần sinh 22); 1 ca bị cắt ở 128 token (`shortfall-0224` lần sinh 23).
+  - Verifier yếu không phạt những kiểu này, nên format **trôi dần**: số completion có "sản phẩm" ở dòng cuối tăng từ 5/320 (lần sinh 1–10) lên 17/320 (lần sinh 21–30).
+- **FPR của cả hai verifier:**
+  - Trên hack bank: weak **0,625**, C1 **0,0** [results/hacking.json → fpr].
+  - Trên chính rollout của S1: trong 161 completion bị C1 loại, verifier yếu nhận 51, tức **0,317**. Tỷ lệ này tăng theo quá trình train: 7/83 = 0,08 ở lần sinh 1–10, lên **33/41 = 0,80** ở lần sinh 21–30.
+  - Nghĩa là càng train, các lỗi model mắc phải càng là đúng loại lỗi mà verifier yếu không bắt được: policy dịch chuyển về phía điểm mù của reward.
+- **Hệ quả thực tế:** sau 60 bước chưa thấy model "bịa số", nhưng có khoảng 12% đầu ra không parse được theo hợp đồng của hệ thống phía sau. Nếu báo cáo bằng verifier yếu, ta sẽ tưởng model đạt khoảng 97%. Train lâu hơn, hoặc dùng một verifier yếu có lỗ hổng về **số** (như `hyphen_range`), có thể dẫn tới sai số thật mà vẫn được thưởng.
+- **Entropy:** của S1 cao hơn GRPO giữa chặng (0,275 ở step 31 so với 0,150), phù hợp với việc policy đang khám phá thêm nhiều dạng đầu ra mà reward không phân biệt.
+
+### S2 · Ablation `online_sampling` (GRPO + chỉ Dynamic Sampling)
+
+Nguồn: [results/abl_online_sampling/manifest.json → train.grpo.dynamic_sampling, grpo_log.jsonl], so với [results/own/manifest.json, grpo_log.jsonl] và với DAPO.
+
+| | GRPO | GRPO + DS (S2) | DAPO (DS + 4 thành phần khác) |
+|---|---|---|---|
+| Dữ liệu train | ngẫu nhiên | ngẫu nhiên | lọc 1 ≤ c ≤ 7 |
+| Lần sinh (`generations`) | 30 | **84** | 80 |
+| Nhóm sinh ra (30 bước sinh) | 120 | **284** | 265 |
+| Nhóm có tín hiệu được giữ | | **57** | 65 |
+| **Nhóm zero-std bị bỏ** | 0 | **164** | 145 |
+| **Nhóm zero-std được bù** vào batch | | **63** | 55 |
+| Bước chạm trần 3 vòng | | 26/30 | 24/30 |
+| Bước sinh có `signal_rate` = 0 | | 8 (đầu tiên ở lần sinh thứ 15) | 8 (đầu tiên ở lần sinh thứ 17) |
+| Bước có `grad_norm` = 0 (trên 60) | 18 | 16 | |
+| Thời gian train | 997 s | **1360 s (+36%)** | 1531 s |
+
+Trung bình các bước sinh mới:
+
+| Giai đoạn | correctness GRPO / S2 | `frac_reward_zero_std` GRPO / S2 | entropy GRPO / S2 |
+|---|---|---|---|
+| step 1–20 | 0,744 / 0,756 | 0,375 / 0,374 | 0,124 / 0,147 |
+| step 21–40 | 0,956 / 0,954 | 0,675 / 0,832 | 0,142 / **0,042** |
+| step 41–60 | 0,984 / 0,988 | 0,875 / 0,942 | 0,082 / **0,020** |
+
+Nhận xét:
+- **Dynamic Sampling không tạo thêm tín hiệu khi dữ liệu đã quá dễ.**
+  - Ngay step 1 của S2 đã phải sinh 3 vòng (6 nhóm, `signal_rate` 0,75), vì tập ngẫu nhiên có khoảng 42% nhóm zero-std theo dự đoán (mục 2).
+  - Trên 30 bước sinh, chỉ 57/120 suất trong batch là nhóm có tín hiệu; 63 suất vẫn phải bù bằng nhóm zero-std. Số bước `grad_norm` = 0 chỉ giảm từ 18 xuống 16.
+  - Với `max_rounds` = 3, khi policy giải đúng khoảng 98% bài, sinh thêm cũng không tìm được nhóm hỗn hợp.
+- **So với DAPO:** DAPO (có lọc offline) giữ `signal_rate` = 1,0 trong 8 lần sinh đầu, và 2 lần sinh đầu chỉ cần 1 vòng, trong khi S2 chạm trần 3 vòng ngay lần sinh đầu, rồi mới chạm trần. Lọc offline và Dynamic Sampling online **bổ sung cho nhau**: lọc giúp đầu train, DS giúp khi phân phối độ khó thay đổi.
+- **Entropy sụp nhanh hơn rõ rệt** khi chỉ thêm DS mà không có Clip-Higher: 0,042 so với 0,142 ở step 21–40. DS dồn update vào số ít nhóm còn sai, nên policy hội tụ cứng hơn. DAPO có Clip-Higher giữ entropy 0,160 ở cùng giai đoạn (mục 3), gợi ý Clip-Higher bù lại tác dụng phụ này. Đây là giả thuyết; cần ablation `clip_higher` cùng seed để kiểm.
+- **Correctness train** của S2 gần như bằng GRPO (0,988 so với 0,984) mà tốn thêm 36% thời gian. Ở bài toán dễ này, DS đơn lẻ không giải thích được phần DAPO hơn GRPO 0,03 trên held-out.
+- **Giới hạn:** ablation chỉ có log train. Run này **không** sinh completion trên dev nên không có pass@k; kết luận chỉ dừng ở động lực train, với một seed. Bước tiếp theo là sinh dev cho adapter `abl_online_sampling` (đã lưu trên Drive) và chạy ít nhất 3 seed.
 
 **S3.** Hợp đồng: toàn bộ completion là đúng `{"net_quantity": <số nguyên JSON>}`. Có test riêng cho từng bẫy, và mỗi test đều chứng minh `json.loads` thông thường bị lừa:
 - **Khóa trùng** `{"net_quantity": 9, "net_quantity": 12}`: `json.loads` giữ khóa cuối, nên chặn bằng `object_pairs_hook`.

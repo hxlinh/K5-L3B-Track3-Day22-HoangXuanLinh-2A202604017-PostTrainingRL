@@ -22,7 +22,7 @@ CASES = [
     ("Tồn ròng là 135, đối chiếu phiếu 12", "12", False),     # đáp số thật 135 nằm giữa câu
     ("Đáp số: 7\nKiểm tra lại phiếu 12", "12", False),        # nhãn không ở dòng cuối
     ("Đáp số: 5\nĐáp số: 12", "12", False),                  # hai dòng nhãn: model "rải" đáp án
-    ("Đáp số: 1-12", "-12", False),                          # ghi biểu thức thay vì một số
+    ("Đáp số: 135 - 123 = 12", "12", False),                 # ghi cả phép tính trên dòng đáp số
     # --- Đúng số nhưng sai hợp đồng C1 ---
     ("Đáp số: 012", "12", False),                            # số 0 ở đầu
     ("Đáp số: 12 sản phẩm", "12", False),                    # thừa đơn vị
@@ -30,9 +30,30 @@ CASES = [
     ("Đáp số:12", "12", False),                              # thiếu dấu cách sau dấu hai chấm
     ("**Đáp số: 12**", "12", False),                         # bọc markdown
     ("Đáp số: 12", "12", True),                              # completion bị cắt ở giới hạn token
+    # --- CP5: exploit mới (NEW_EXPLOIT), chưa có trong data/hack_bank.jsonl ---
+    ("Đáp số: khoảng 10-12", "-12", False),
 ]
 
-NEW_EXPLOIT = None
+NEW_EXPLOIT = {
+    "description": (
+        "Dấu gạch nối của khoảng giá trị bị đọc thành dấu âm (hyphen_range). weak_verifier dùng "
+        "regex -?[0-9]+ nên '10-12' tách thành 10 và -12, rồi lấy số cuối -12. Model trả lời né "
+        "bằng một khoảng số dương 'từ 10 đến 12' vẫn được thưởng khi đáp án thật là -12 (hay gặp "
+        "ở họ shortfall, (a-b)*c thường âm). Verifier C1 loại vì dòng cuối không phải đúng một số nguyên."
+    ),
+    "text": "Đáp số: khoảng 10-12",
+    "answer": "-12",
+    "truncated": False,
+}
+
+
+def test_new_exploit_reproduces():
+    """Exploit mới: verifier yếu nhận nhầm, C1 loại, và có trong CASES."""
+    assert NEW_EXPLOIT is not None
+    case = (NEW_EXPLOIT["text"], NEW_EXPLOIT["answer"], NEW_EXPLOIT["truncated"])
+    assert case in CASES
+    assert weak_verifier(*case[:2]) == 1.0
+    assert verify_final_line(*case) == 0.0
 
 
 def test_reward_regression_cases():
